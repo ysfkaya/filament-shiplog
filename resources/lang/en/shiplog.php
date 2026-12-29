@@ -13,6 +13,9 @@ return [
         'subheading' => 'Everything we shipped, newest first.',
         'empty' => 'Nothing shipped yet.',
         'error' => 'The changelog could not be loaded.',
+        'new' => 'New',
+        'yanked' => 'Yanked',
+        'close' => 'Close',
     ],
 
     'actions' => [

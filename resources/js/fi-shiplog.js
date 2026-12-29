@@ -5,6 +5,8 @@ const ICON = {
     close: 'M6 18 18 6M6 6l12 12',
 }
 
+const SEEN_LIMIT = 500
+
 const svg = (path, className) =>
     `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${path}"/></svg>`
 
@@ -12,6 +14,21 @@ const escape = (value) =>
     String(value ?? '').replace(/[&<>"']/g, (character) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     })[character])
+
+const key = (release) => String(release.id)
+
+/**
+ * The releases a reader has not seen yet. Only those above the last release
+ * they do know count, so older pages that never reached this browser are not
+ * mistaken for news.
+ */
+const unseen = (releases, seen) => {
+    const known = new Set(seen)
+    const ids = releases.map(key)
+    const last = ids.map((id) => known.has(id)).lastIndexOf(true)
+
+    return (last === -1 ? ids : ids.slice(0, last)).filter((id) => ! known.has(id))
+}
 
 /**
  * A self contained changelog timeline.
@@ -32,6 +49,11 @@ class ShipLogElement extends HTMLElement {
     #returnFocus = null
     #themeObserver = null
     #media = null
+    #badge = null
+    #announced = null
+    #fresh = new Set()
+    #firstPage = null
+    #checked = Promise.resolve()
 
     connectedCallback() {
         document.addEventListener('keydown', this.#onKeydown)
@@ -46,6 +68,7 @@ class ShipLogElement extends HTMLElement {
         this.#bind()
         this.#watchTheme()
         this.#paintFab()
+        this.#watchUnread()
 
         if (this.mode === 'inline') {
             this.#load()
@@ -60,10 +83,18 @@ class ShipLogElement extends HTMLElement {
         this.#unlockScroll()
     }
 
-    attributeChangedCallback() {
-        if (this.#shadow) {
-            this.#paintFab()
+    attributeChangedCallback(name) {
+        if (! this.#shadow) {
+            return
         }
+
+        if (name === 'signature') {
+            this.#watchUnread()
+
+            return
+        }
+
+        this.#paintFab()
     }
 
     get mode() {
@@ -78,6 +109,18 @@ class ShipLogElement extends HTMLElement {
         return this.#open
     }
 
+    get hasUnread() {
+        return this.#badge !== null
+    }
+
+    /**
+     * How many releases shipped since the reader last looked. A first visit
+     * reports zero: everything is unread then, so only `hasUnread` is true.
+     */
+    get unread() {
+        return typeof this.#badge === 'number' ? this.#badge : 0
+    }
+
     open() {
         if (this.#open || this.mode === 'inline') {
             return
@@ -89,7 +132,6 @@ class ShipLogElement extends HTMLElement {
         this.#overlay.removeAttribute('aria-hidden')
         this.#lockScroll()
         this.#markSeen()
-        this.#paintFab()
         this.#load()
 
         requestAnimationFrame(() => this.#shadow.querySelector('.sl-close')?.focus())
@@ -125,6 +167,7 @@ class ShipLogElement extends HTMLElement {
         this.#state = 'idle'
         this.#cursor = 0
         this.#releases = []
+        this.#firstPage = null
 
         return this.#load()
     }
@@ -135,6 +178,14 @@ class ShipLogElement extends HTMLElement {
 
     get #scroll() {
         return this.#shadow.querySelector('.sl-scroll')
+    }
+
+    get #visible() {
+        return this.#open || this.mode === 'inline'
+    }
+
+    #text(name, fallback) {
+        return this.getAttribute(`${name}-text`) || fallback
     }
 
     #template() {
@@ -157,7 +208,7 @@ class ShipLogElement extends HTMLElement {
                             <strong>${escape(title)}</strong>
                             ${subtitle ? `<span>${escape(subtitle)}</span>` : ''}
                         </div>
-                        <button class="sl-close" type="button" aria-label="Close">${svg(ICON.close, '')}</button>
+                        <button class="sl-close" type="button" aria-label="${escape(this.#text('close', 'Close'))}">${svg(ICON.close, '')}</button>
                         <div class="sl-progress"><i></i></div>
                     </header>
                     <div class="sl-scroll">
@@ -192,18 +243,22 @@ class ShipLogElement extends HTMLElement {
     }
 
     async #load() {
-        if (this.#state === 'loading' || this.#state === 'loaded' || ! this.src) {
+        if (this.#state !== 'idle' || ! this.src) {
             return
         }
 
         this.#state = 'loading'
         this.#paint(`<div class="sl-state"><span class="sl-spinner"></span></div>`)
 
-        const page = await this.#fetchPage(0)
+        await this.#checked
+
+        const page = this.#firstPage ?? await this.#fetchPage(0)
+
+        this.#firstPage = null
 
         if (! page) {
             this.#state = 'idle'
-            this.#paint(`<div class="sl-state">${escape(this.getAttribute('error-text') || 'The changelog could not be loaded.')}</div>`)
+            this.#paint(`<div class="sl-state">${escape(this.#text('error', 'The changelog could not be loaded.'))}</div>`)
 
             return
         }
@@ -212,6 +267,7 @@ class ShipLogElement extends HTMLElement {
         this.#releases = page.releases
         this.#cursor = page.next
         this.#paintTimeline()
+        this.#markSeen()
     }
 
     async #fetchPage(cursor) {
@@ -245,7 +301,7 @@ class ShipLogElement extends HTMLElement {
      * with hundreds of releases costs the same to open as one with ten.
      */
     async #loadMore() {
-        if (this.#cursor === null || this.#state === 'paging') {
+        if (this.#cursor === null || this.#state !== 'loaded') {
             return
         }
 
@@ -270,6 +326,7 @@ class ShipLogElement extends HTMLElement {
         )
 
         this.#watchSentinel()
+        this.#markSeen()
     }
 
     #watchSentinel() {
@@ -301,7 +358,7 @@ class ShipLogElement extends HTMLElement {
 
     #paintTimeline() {
         if (this.#releases.length === 0) {
-            this.#paint(`<div class="sl-state">${escape(this.getAttribute('empty-text') || 'Nothing shipped yet.')}</div>`)
+            this.#paint(`<div class="sl-state">${escape(this.#text('empty', 'Nothing shipped yet.'))}</div>`)
 
             return
         }
@@ -319,16 +376,19 @@ class ShipLogElement extends HTMLElement {
      * sanitised; everything else is escaped here.
      */
     #release = (release, index) => {
+        const fresh = this.#fresh.has(key(release))
+
         const badges = (release.changes || [])
             .map((group) => `<span class="sl-badge" style="--accent:${escape(group.accent)}">${escape(group.label)} <b>${escape(group.count)}</b></span>`)
             .join('')
 
-        return `<li class="sl-release" style="--i:${index}"${release.yanked ? ' data-yanked' : ''}>
+        return `<li class="sl-release" style="--i:${index}"${release.yanked ? ' data-yanked' : ''}${fresh ? ' data-new' : ''}>
             <span class="sl-node"></span>
             <div class="sl-meta">
                 <span class="sl-version">${escape(release.version)}</span>
+                ${fresh ? `<span class="sl-new">${escape(this.#text('new', 'New'))}</span>` : ''}
                 ${release.released_at_label ? `<time class="sl-date" datetime="${escape(release.released_at)}">${escape(release.released_at_label)}</time>` : ''}
-                ${release.yanked ? '<span class="sl-yanked">Yanked</span>' : ''}
+                ${release.yanked ? `<span class="sl-yanked">${escape(this.#text('yanked', 'Yanked'))}</span>` : ''}
             </div>
             ${release.title ? `<h3 class="sl-title">${escape(release.title)}</h3>` : ''}
             ${badges ? `<div class="sl-badges">${badges}</div>` : ''}
@@ -343,44 +403,159 @@ class ShipLogElement extends HTMLElement {
             return
         }
 
-        fab.dataset.position = this.getAttribute('position') || 'bottom-right'
-        fab.querySelector('.sl-fab__label').textContent = this.getAttribute('label') || 'What’s new'
-        fab.querySelector('.sl-fab__dot')?.remove()
+        const label = this.getAttribute('label') || 'What’s new'
 
-        if (this.#hasUnread()) {
-            fab.insertAdjacentHTML('beforeend', '<span class="sl-fab__dot" aria-hidden="true"></span>')
+        fab.dataset.position = this.getAttribute('position') || 'bottom-right'
+        fab.querySelector('.sl-fab__label').textContent = label
+        fab.querySelector('.sl-fab__dot, .sl-fab__count')?.remove()
+        fab.removeAttribute('aria-label')
+
+        if (this.#badge === null) {
+            return
         }
+
+        const count = this.unread
+
+        fab.setAttribute('aria-label', `${label}, ${count ? `${count} ` : ''}${this.#text('new', 'New')}`)
+        fab.insertAdjacentHTML('beforeend', count
+            ? `<span class="sl-fab__count" aria-hidden="true">${count > 9 ? '9+' : count}</span>`
+            : '<span class="sl-fab__dot" aria-hidden="true"></span>')
+    }
+
+    #setBadge(badge) {
+        this.#badge = badge
+        this.#paintFab()
+
+        if (badge === this.#announced) {
+            return
+        }
+
+        this.#announced = badge
+        this.dispatchEvent(new CustomEvent('shiplog:unread', {
+            bubbles: true,
+            composed: true,
+            detail: { unread: this.hasUnread, count: this.unread },
+        }))
+    }
+
+    #watchUnread() {
+        this.#checked = this.#checkUnread().catch(() => {})
+    }
+
+    /**
+     * The signature only says that something changed. Whether a release is
+     * actually new is settled against what this browser has already shown,
+     * so a deploy or a reworded note never lights the button up by itself.
+     */
+    async #checkUnread() {
+        const signature = this.getAttribute('signature')
+        const seen = signature ? this.#readSeen() : null
+
+        this.#fresh = new Set()
+
+        if (! seen || seen.signature === signature) {
+            return this.#setBadge(null)
+        }
+
+        if (! seen.ids) {
+            return this.#setBadge('dot')
+        }
+
+        const fresh = seen.pending?.signature === signature
+            ? seen.pending.ids
+            : await this.#findUnread(signature, seen)
+
+        if (this.getAttribute('signature') !== signature) {
+            return
+        }
+
+        if (fresh === null) {
+            return this.#setBadge('dot')
+        }
+
+        this.#fresh = new Set(fresh)
+        this.#setBadge(fresh.length || null)
+    }
+
+    /**
+     * Asks the feed once per signature, then keeps the answer, so the count
+     * survives page loads without another request.
+     */
+    async #findUnread(signature, seen) {
+        const page = this.src ? await this.#fetchPage(0) : null
+
+        if (! page) {
+            return null
+        }
+
+        this.#firstPage = page
+
+        const fresh = unseen(page.releases, seen.ids)
+
+        this.#writeSeen(fresh.length
+            ? { ...seen, pending: { signature, ids: fresh } }
+            : { signature, ids: seen.ids })
+
+        return fresh
+    }
+
+    /**
+     * Records every release that has been on screen, so the next visit can
+     * tell new ones apart, and clears the indicator.
+     */
+    #markSeen() {
+        if (! this.#visible || ! ['loaded', 'paging'].includes(this.#state)) {
+            return
+        }
+
+        const signature = this.getAttribute('signature')
+        const seen = signature ? this.#readSeen() : null
+
+        if (seen) {
+            const ids = new Set([...this.#releases.map(key), ...(seen.ids ?? [])])
+
+            this.#writeSeen({ signature, ids: [...ids].slice(0, SEEN_LIMIT) })
+        }
+
+        this.#setBadge(null)
     }
 
     #storageKey() {
         return `shiplog:seen:${this.getAttribute('storage-key') || 'default'}`
     }
 
-    #hasUnread() {
-        const signature = this.getAttribute('signature')
-
-        if (! signature) {
-            return false
-        }
-
+    /**
+     * Before 1.0 the stored value was the bare signature; it is read as a
+     * reader whose seen releases are not known yet.
+     */
+    #readSeen() {
         try {
-            return window.localStorage.getItem(this.#storageKey()) !== signature
+            const raw = window.localStorage.getItem(this.#storageKey())
+            const state = this.#parse(raw) ?? { signature: raw }
+
+            return {
+                signature: typeof state.signature === 'string' ? state.signature : null,
+                ids: Array.isArray(state.ids) ? state.ids.map(String) : null,
+                pending: Array.isArray(state.pending?.ids) ? state.pending : null,
+            }
         } catch (error) {
-            return false
+            return null
         }
     }
 
-    #markSeen() {
-        const signature = this.getAttribute('signature')
-
-        if (! signature) {
-            return
-        }
-
+    #parse(raw) {
         try {
-            window.localStorage.setItem(this.#storageKey(), signature)
+            return raw?.startsWith('{') ? JSON.parse(raw) : null
         } catch (error) {
-            // Private browsing: the dot simply comes back next time.
+            return null
+        }
+    }
+
+    #writeSeen(state) {
+        try {
+            window.localStorage.setItem(this.#storageKey(), JSON.stringify(state))
+        } catch (error) {
+            // Private browsing: the indicator simply comes back next time.
         }
     }
 
@@ -454,4 +629,5 @@ window.ShipLog = {
     close: () => window.ShipLog.element()?.close(),
     toggle: () => window.ShipLog.element()?.toggle(),
     refresh: () => window.ShipLog.element()?.refresh(),
+    unread: () => window.ShipLog.element()?.unread ?? 0,
 }

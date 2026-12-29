@@ -39,9 +39,25 @@ class DatabaseChangelogRepository implements ChangelogRepository
         return $release instanceof Release ? $this->toData($release) : null;
     }
 
+    /**
+     * Counts the visible releases as well as dating the latest edit, so a
+     * scheduled release going live or a release being deleted changes the
+     * signature even though no row was touched at that moment.
+     */
     public function signature(): string
     {
-        return (string) $this->query()->published()->max('updated_at');
+        /** @var object{releases: int|string, touched: ?string}|null $summary */
+        $summary = $this->query()
+            ->published()
+            ->toBase()
+            ->selectRaw('count(*) as releases, max(updated_at) as touched')
+            ->first();
+
+        if ($summary === null || (int) $summary->releases === 0) {
+            return '';
+        }
+
+        return "{$summary->releases}:{$summary->touched}";
     }
 
     /**

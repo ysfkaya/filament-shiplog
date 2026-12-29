@@ -65,5 +65,16 @@ it('stays hidden once viewing is revoked', function (): void {
 it('carries a signature so the button can flag unread releases', function (): void {
     actingAsUser();
 
-    expect(Blade::render('<x-shiplog />'))->toMatch('/signature="\d+"/');
+    expect(Blade::render('<x-shiplog />'))->toMatch('/signature="[a-f0-9]{32}"/');
+});
+
+it('hands the element its labels in the current locale', function (): void {
+    actingAsUser();
+
+    app()->setLocale('tr');
+
+    expect(Blade::render('<x-shiplog />'))
+        ->toContain('new-text="Yeni"')
+        ->toContain('yanked-text="Geri çekildi"')
+        ->toContain('close-text="Kapat"');
 });

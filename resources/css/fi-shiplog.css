@@ -123,6 +123,32 @@
     box-shadow: 0 0 0 2px var(--sl-bg);
 }
 
+.sl-fab__count {
+    position: absolute;
+    top: -0.4rem;
+    right: -0.3rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 1.3rem;
+    height: 1.3rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: #f43f5e;
+    color: #fff;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    box-shadow: 0 0 0 2px var(--sl-bg);
+    animation: sl-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes sl-pop {
+    from { opacity: 0; transform: scale(0.4); }
+}
+
 .sl-fab__dot::after {
     content: "";
     position: absolute;
@@ -395,6 +421,17 @@
 .sl-date {
     font-size: 0.8125rem;
     color: var(--sl-text-faint);
+}
+
+.sl-new {
+    padding: 0.15rem 0.5rem;
+    border-radius: 0.375rem;
+    background: linear-gradient(135deg, var(--sl-accent), var(--sl-accent-2));
+    color: #fff;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
 }
 
 .sl-yanked {
@@ -696,6 +733,7 @@
     .sl-panel,
     .sl-release,
     .sl-fab,
+    .sl-fab__count,
     .sl-close,
     .sl-img {
         transition-duration: 0.01ms !important;

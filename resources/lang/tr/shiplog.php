@@ -13,6 +13,9 @@ return [
         'subheading' => 'Yayınladığımız her şey, en yeniden başlayarak.',
         'empty' => 'Henüz bir yayın yok.',
         'error' => 'Değişiklik günlüğü yüklenemedi.',
+        'new' => 'Yeni',
+        'yanked' => 'Geri çekildi',
+        'close' => 'Kapat',
     ],
 
     'actions' => [

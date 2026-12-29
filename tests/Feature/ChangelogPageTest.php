@@ -37,6 +37,18 @@ it('renders the timeline element pointed at the feed', function (): void {
         ->assertSee(route('shiplog.feed'), escape: false);
 });
 
+it('gives the timeline what it needs to mark unread releases', function (): void {
+    changelogFixture('## [1.0.0] - 2025-01-01');
+
+    actingAsUser();
+
+    $html = $this->get('/admin/changelog')->getContent();
+
+    expect($html)->toMatch('/signature="[a-f0-9]{32}"/')
+        ->toContain('storage-key="')
+        ->toContain('new-text="New"');
+});
+
 it('offers a cache action only while caching is on', function (): void {
     actingAsUser();
 

@@ -34,10 +34,14 @@ class MarkdownChangelogRepository implements ChangelogRepository
         return $this->all()->first(fn (Release $release): bool => $release->version === $version);
     }
 
+    /**
+     * Hashes the contents rather than reading the modification time, which a
+     * fresh checkout resets on every deploy even when nothing was written.
+     */
     public function signature(): string
     {
         return $this->files->isFile($this->path)
-            ? (string) $this->files->lastModified($this->path)
+            ? (string) $this->files->hash($this->path, 'xxh128')
             : '';
     }
 }

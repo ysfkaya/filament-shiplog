@@ -141,16 +141,85 @@ it('flushes the cache when a release is saved', function (): void {
     expect(shiplog()->releases())->toHaveCount(2);
 });
 
-it('signs the markdown changelog with its modification time', function (): void {
+it('signs the markdown changelog by its contents', function (): void {
     $path = changelogFixture('## [1.0.0] - 2025-01-01');
 
-    expect(shiplog()->signature())->toBe((string) filemtime($path));
+    $signature = shiplog()->signature();
+
+    file_put_contents($path, "## [1.1.0] - 2025-02-01\n\n## [1.0.0] - 2025-01-01");
+
+    expect($signature)->not->toBeEmpty()
+        ->and(shiplog()->signature())->not->toBe($signature);
+});
+
+it('keeps the markdown signature when a deploy only resets the modification time', function (): void {
+    $path = changelogFixture('## [1.0.0] - 2025-01-01');
+
+    $signature = shiplog()->signature();
+
+    touch($path, time() + 3600);
+    clearstatcache();
+
+    expect(shiplog()->signature())->toBe($signature);
 });
 
 it('returns an empty signature when there is no changelog file', function (): void {
     settings()->markdownPath = '/does/not/exist.md';
 
     expect(shiplog()->signature())->toBe('');
+});
+
+it('returns an empty signature while no database release is visible', function (): void {
+    settings()->driver = 'database';
+
+    ReleaseModel::factory()->draft()->create();
+
+    expect(shiplog()->signature())->toBe('');
+});
+
+it('changes the database signature when a release is edited', function (): void {
+    settings()->driver = 'database';
+
+    $release = ReleaseModel::factory()->create(['version' => '1.0.0']);
+
+    $signature = shiplog()->signature();
+
+    $this->travel(1)->minutes();
+
+    $release->update(['title' => 'Reworded']);
+
+    expect(shiplog()->signature())->not->toBe($signature);
+});
+
+it('changes the database signature when a scheduled release goes live', function (): void {
+    settings()->driver = 'database';
+
+    ReleaseModel::factory()->create(['version' => '1.0.0', 'released_at' => now()->subWeek()]);
+    ReleaseModel::factory()->create([
+        'version' => '2.0.0',
+        'released_at' => now()->addDay(),
+        'updated_at' => now()->subMonth(),
+    ]);
+
+    $signature = shiplog()->signature();
+
+    $this->travel(2)->days();
+
+    expect(shiplog()->signature())->not->toBe($signature);
+});
+
+it('changes the database signature when a release is deleted', function (): void {
+    settings()->driver = 'database';
+
+    ReleaseModel::factory()->create(['version' => '2.0.0']);
+
+    $older = ReleaseModel::factory()->create(['version' => '1.0.0', 'updated_at' => now()->subMonth()]);
+
+    $signature = shiplog()->signature();
+
+    $older->delete();
+
+    expect(shiplog()->signature())->not->toBe($signature);
 });
 
 it('accepts a custom driver', function (): void {
