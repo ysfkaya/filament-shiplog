@@ -37,6 +37,12 @@ into every HTML response. The middleware is Inertia aware.
 Open it from JavaScript with `window.ShipLog.open()`. The element emits
 `shiplog:open` and `shiplog:close`.
 
+The button counts the releases a reader has not seen, and the timeline marks
+them as new. Read that from custom UI with `window.ShipLog.unread()` or the
+`shiplog:unread` event (`detail.unread`, `detail.count`). It is tracked in the
+reader's `localStorage` and follows releases, not edits — never build a second
+"seen" mechanism on the server.
+
 ## Drivers
 
 `markdown` (default) reads a Keep a Changelog file and is **read-only** — the
@@ -85,5 +91,6 @@ A user who fails `shiplog.view` gets no markup at all and a 403 from the feed.
 
 - Run `php artisan filament:assets` after installing or upgrading, or the timeline never registers.
 - Caching clears itself when a database release is saved, but **not** when a markdown file changes. Call `ShipLog::flush()` or use the Clear cache action.
+- A custom driver's `signature()` runs on every page and must be content based (a hash, a count plus `max(updated_at)`). Never a file modification time: a fresh checkout resets it on every deploy.
 - The timeline renders in a shadow root. Application CSS cannot style it; use `::part(fab)` and `::part(panel)`.
 - In package tests, register `Filament\Support\SupportServiceProvider` before `Livewire\LivewireServiceProvider` — Filament rebinds Livewire's `DataStore`, and the wrong order makes every Livewire render fail on a null error bag.

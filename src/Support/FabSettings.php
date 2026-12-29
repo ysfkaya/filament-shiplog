@@ -8,7 +8,7 @@ use Ysfkaya\ShipLog\Enums\FabPosition;
  * Floating button settings shared by the plugin and the frontend component.
  *
  * The button renders outside any panel, so its configuration cannot live on
- * the plugin instance alone. Anything left unset falls back to config.
+ * the plugin instance alone.
  */
 class FabSettings
 {

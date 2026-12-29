@@ -6,7 +6,7 @@
     <a href="https://github.com/ysfkaya/filament-shiplog/actions/workflows/phpstan.yml"><img alt="PHPStan" src="https://img.shields.io/github/actions/workflow/status/ysfkaya/filament-shiplog/phpstan.yml?branch=main&style=for-the-badge&logo=php&logoColor=white&label=phpstan"></a>
     <a href="https://packagist.org/packages/ysfkaya/filament-shiplog"><img alt="Downloads" src="https://img.shields.io/packagist/dt/ysfkaya/filament-shiplog.svg?style=for-the-badge&label=downloads&color=a855f7"></a>
     <a href="https://filamentphp.com"><img alt="Filament v5" src="https://img.shields.io/badge/filament-v5-fdae4b?style=for-the-badge&logo=laravel&logoColor=white"></a>
-    <a href="https://php.net"><img alt="PHP 8.2+" src="https://img.shields.io/packagist/dependency-v/ysfkaya/filament-shiplog/php?style=for-the-badge&logo=php&logoColor=white&color=777bb4"></a>
+    <a href="https://php.net"><img alt="PHP 8.3+" src="https://img.shields.io/packagist/dependency-v/ysfkaya/filament-shiplog/php?style=for-the-badge&logo=php&logoColor=white&color=777bb4"></a>
     <a href="LICENSE.md"><img alt="License" src="https://img.shields.io/packagist/l/ysfkaya/filament-shiplog.svg?style=for-the-badge&color=10b981"></a>
 </p>
 
@@ -23,7 +23,8 @@ file or from your database, and nobody sees them unless you say so.
 
 ## Highlights
 
-- **Two drivers, one timeline.** Read from `CHANGELOG.md` or from the database, and switch with one config line.
+- **Two drivers, one timeline.** Read from `CHANGELOG.md` or from the database, and switch with one method call.
+- **Knows what you missed.** The button counts the releases shipped since your last visit, and the timeline marks them as new.
 - **Framework agnostic.** The timeline is a custom element rendered in a shadow root, so it drops into Blade, React, Vue or Svelte without a single style collision.
 - **Gate backed.** Explicit Laravel gates decide who sees the button and who may edit releases.
 - **Environment aware.** Ship a release to staging only, and production never learns it exists.
@@ -100,7 +101,6 @@ cp vendor/ysfkaya/filament-shiplog/stubs/CHANGELOG.example.md CHANGELOG.md
 Publish what you need:
 
 ```bash
-php artisan vendor:publish --tag=shiplog-config
 php artisan vendor:publish --tag=shiplog-migrations   # only for the database driver
 php artisan vendor:publish --tag=shiplog-views        # only if you want to reshape the markup
 ```
@@ -163,6 +163,40 @@ cross the shadow boundary:
 document.addEventListener('shiplog:open', () => analytics.track('changelog_opened'))
 ```
 
+Bringing your own trigger? Hide the built-in button and keep everything else:
+
+```css
+ship-log::part(fab) { display: none; }
+```
+
+### Unread releases
+
+The button counts what a reader has missed, and the timeline marks those
+releases as **New** until they have been seen.
+
+- A first visit shows a plain dot: everything is unread, so a number would be noise.
+- After that, the badge is the number of releases shipped since the last look, capped at `9+`.
+- Opening the timeline, or the changelog page in the panel, clears it.
+
+The indicator follows releases, not edits. Redeploying, rewording a note or
+adding a staging only release never lights it up in production. What a reader
+has seen is kept in their browser's `localStorage`, so there is nothing to
+migrate.
+
+Read the count from your own UI, or listen for it:
+
+```js
+window.ShipLog.unread()   // 3
+
+document.addEventListener('shiplog:unread', ({ detail }) => {
+    badge.hidden = ! detail.unread
+    badge.textContent = detail.count || ''
+})
+```
+
+`detail.unread` is `true` whenever something is unread, and `detail.count` is
+`0` on a first visit.
+
 ### Inertia
 
 Render the component once in your root Blade layout (`app.blade.php`), outside
@@ -195,6 +229,13 @@ export function Changelog() {
 </template>
 ```
 
+Unread tracking needs the `signature` attribute. `<x-shiplog />` fills it in;
+when you render the element yourself, pass `ShipLog::signature()` down as a prop:
+
+```jsx
+<ship-log src="/shiplog/feed" signature={shiplogSignature} />
+```
+
 Everything renders inside a shadow root: your CSS cannot reach in, and Ship
 Log's cannot leak out. Only two pieces are restylable, on purpose:
 
@@ -212,11 +253,7 @@ ship-log::part(panel) { max-width: 60rem; }
 Point it at any [Keep a Changelog](https://keepachangelog.com) document:
 
 ```php
-'driver' => 'markdown',
-
-'markdown' => [
-    'path' => base_path('CHANGELOG.md'),
-],
+ShipLogPlugin::make()->usingMarkdown(base_path('CHANGELOG.md'));
 ```
 
 Every `##` heading starts a release. All of these parse:
@@ -232,7 +269,7 @@ Every `##` heading starts a release. All of these parse:
 ### Database
 
 ```php
-'driver' => 'database',
+ShipLogPlugin::make()->usingDatabase();
 ```
 
 ```bash
@@ -256,7 +293,7 @@ ShipLog::extend('github', fn (): ChangelogRepository => new GitHubReleaseReposit
 ```
 
 ```php
-'driver' => 'github',
+ShipLogPlugin::make()->driver('github');
 ```
 
 A driver implements three methods:
@@ -270,9 +307,11 @@ interface ChangelogRepository
 }
 ```
 
-`signature()` powers the unread dot on the floating button. Return anything
-cheap that changes when the content does — a file modification time, a
-`max(updated_at)`, an ETag.
+`signature()` tells the floating button when to look for unread releases, and
+it runs on every page that shows the button. Return anything cheap that changes
+when the content does — a content hash, a count plus `max(updated_at)`, an
+ETag. Avoid a file modification time: a fresh checkout resets it on every
+deploy.
 
 ---
 
@@ -330,13 +369,7 @@ shows everywhere.
 **Where the button appears at all:**
 
 ```php
-ShipLogPlugin::make()->fabEnvironments(['production']);
-```
-
-```php
-'fab' => [
-    'environments' => ['production', 'staging'],
-],
+ShipLogPlugin::make()->fabEnvironments(['production', 'staging']);
 ```
 
 ---
@@ -455,62 +488,25 @@ ShipLogPlugin::make()
 
 ## Plugin API
 
-Almost everything is configurable from the plugin, so publishing the config file
-is optional. Anything you do not set falls back to `config/shiplog.php`.
+Every method is optional.
 
-```php
-ShipLogPlugin::make()
-    ->usingMarkdown(base_path('CHANGELOG.md'))    // or ->usingDatabase()
-    ->cache(true, ttl: 3600, store: 'redis')
-    ->perPage(20)
-    ->fab(FabPosition::BottomLeft)
-    ->authorizeView(fn (?User $user): bool => $user !== null);
-```
-
-| Method | Replaces |
-| ------ | -------- |
-| `->driver('database')` | `shiplog.driver` |
-| `->usingMarkdown($path)` | `shiplog.driver` + `shiplog.markdown.path` |
-| `->usingDatabase($model)` | `shiplog.driver` + `shiplog.model` |
-| `->allowRawHtml()` | `shiplog.markdown.allow_html` |
-| `->cache($on, $ttl, $store)` | `shiplog.cache.*` |
-| `->perPage(20)` | `shiplog.per_page` |
-| `->fab(...)`, `->fabLabel()`, `->fabEnvironments()` | `shiplog.fab.*` |
-| `->authorizeView()`, `->authorizeManage()` | `shiplog.gates.*` |
-
-The route prefix and middleware stay in config, because routes are registered
-before any panel boots.
-
-### Everything at once
-
-```php
-use Filament\Support\Icons\Heroicon;
-use Ysfkaya\ShipLog\Enums\FabPosition;
-use Ysfkaya\ShipLog\ShipLogPlugin;
-
-ShipLogPlugin::make()
-    // Panel page
-    ->slug('whats-new')
-    ->pageTitle('Product updates')
-    ->navigationLabel('Updates')
-    ->navigationIcon(Heroicon::OutlinedSparkles)
-    ->navigationGroup('Settings')
-    ->navigationSort(90)
-    ->usingPage(YourOwnChangelogPage::class)
-
-    // Releases resource
-    ->resource()                                  // force on; defaults to the database driver
-    ->resource(false)                             // force off
-
-    // Floating button
-    ->fab(FabPosition::BottomLeft)
-    ->fabLabel('What changed?')
-    ->fabEnvironments(['production'])
-
-    // Authorization
-    ->authorizeView(fn (?User $user): bool => $user !== null)
-    ->authorizeManage(fn (User $user): bool => $user->isAdmin());
-```
+| Method | Default | What it does |
+| ------ | ------- | ------------ |
+| `->usingMarkdown($path)` | `base_path('CHANGELOG.md')` | Read releases from a markdown file |
+| `->usingDatabase($model, $table)` | `Release::class`, `shiplog_releases` | Read releases from the database |
+| `->driver($name)` | `markdown` | Use a driver registered with `ShipLog::extend()` |
+| `->allowRawHtml()` | off | Let raw HTML in release notes through |
+| `->cache($on, $ttl, $store)` | off, `3600`, default store | Cache the parsed releases |
+| `->perPage($count)` | `15` | Releases per feed page |
+| `->feedRoute($prefix, $middleware, $enabled)` | `shiplog`, `['web']`, on | Where the JSON feed lives |
+| `->slug()`, `->pageTitle()`, `->navigationLabel()`, `->navigationIcon()`, `->navigationGroup()`, `->navigationSort()` | `changelog`, translated labels, a megaphone | Shape the panel page |
+| `->usingPage($class)` | `Changelog::class` | Swap in your own page class |
+| `->resource($on)` | follows the driver | Force the releases resource on or off |
+| `->fab($position, $enabled)` | `BottomRight`, on | Place or disable the floating button |
+| `->fabLabel($label)` | translated "What's new" | Button text |
+| `->fabEnvironments([...])` | everywhere | Limit the button to some environments |
+| `->gates($view, $manage)` | `shiplog.view`, `shiplog.manage` | Rename the gates |
+| `->authorizeView()`, `->authorizeManage()`, `->authorize()` | the gates | Decide access with a closure or a boolean |
 
 `FabPosition` covers `TopLeft`, `TopRight`, `BottomLeft` and `BottomRight`.
 
@@ -628,6 +624,29 @@ the **Clear cache** action on the panel page.
 
 **Styles look wrong.** The timeline lives in a shadow root, so your CSS cannot
 reach it. Use `::part(fab)` and `::part(panel)`, or publish the views.
+
+---
+
+## Upgrading from 0.x
+
+```bash
+composer require ysfkaya/filament-shiplog:^1.0
+php artisan filament:assets
+```
+
+- **The unread indicator follows releases.** It used to light up whenever the
+  changelog file's modification time changed, which on most hosts meant every
+  deploy. Shipping a release lights it up now; editing one does not. Every
+  reader sees the dot once after the upgrade, while their browser learns what
+  it has already shown.
+- **Published views.** If you ran `vendor:publish --tag=shiplog-views`, publish
+  them again or copy the new `new-text`, `yanked-text` and `close-text`
+  attributes across, plus `signature` and `storage-key` on the panel page.
+  Without them the timeline still works, with English labels and no unread
+  markers on the panel page.
+- **Custom drivers.** The `ChangelogRepository` contract is unchanged. If your
+  `signature()` returns a file modification time, switch to a content hash so
+  deploys stop changing it.
 
 ---
 

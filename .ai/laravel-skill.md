@@ -88,7 +88,7 @@ timeline; extend the element instead.
 | Tooltips | `^[label](hint)`           | `TooltipParser` (regex inline parser) + `Tooltip` node + `TooltipRenderer` |
 | Images   | `![alt](src "title")`      | `ImageRenderer` adds `loading="lazy"`               |
 
-Raw HTML is **escaped by default** (`shiplog.markdown.allow_html`). Every rich
+Raw HTML is **escaped by default** (`->allowRawHtml()` turns it on). Every rich
 feature has markdown syntax, so nobody needs to turn it on.
 
 `ChangelogParser` splits a document on `##` headings, reads
@@ -111,16 +111,26 @@ register it in `ShipLogExtension`, add a case to
 | `mode`        | `fab` (default) or `inline` (used by the panel page)        |
 | `position`    | `top-left` \| `top-right` \| `bottom-left` \| `bottom-right`|
 | `label`       | Button text                                                 |
-| `signature`   | Opaque change token; drives the unread dot via localStorage |
+| `signature`   | Opaque change token; tells the element when to look for unread releases |
+| `storage-key` | Namespaces the reader's seen releases in localStorage       |
 | `theme`       | Forces `dark`/`light`; omit to follow the host page         |
-| `heading`, `subheading`, `empty-text`, `error-text` | Copy          |
+| `heading`, `subheading`, `empty-text`, `error-text`, `new-text`, `yanked-text`, `close-text` | Copy |
 
 Release bodies arrive as HTML the server already rendered and sanitised, and are
 inserted with `innerHTML`. **Everything else must go through `escape()`.** If you
 add a field to the payload, escape it at the point of use.
 
-`window.ShipLog.{open,close,toggle,refresh}` is the public JS API. The element
-dispatches `shiplog:open` / `shiplog:close` with `composed: true`.
+`window.ShipLog.{open,close,toggle,refresh,unread}` is the public JS API. The
+element dispatches `shiplog:open`, `shiplog:close` and `shiplog:unread` with
+`composed: true`.
+
+**Unread tracking is client side.** The signature only says that something
+changed. The element then compares the first feed page with the release ids
+stored in `localStorage` (`{ signature, ids, pending }`), so a deploy or a
+reworded note stays silent and a new release is counted. It asks the feed at
+most once per signature and reuses that page when the timeline opens. Every
+visible label is an attribute filled from `resources/lang`; never hard-code
+copy in the element.
 
 ## Authorization
 

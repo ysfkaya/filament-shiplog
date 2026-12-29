@@ -16,7 +16,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 **Full Changelog**: https://github.com/ysfkaya/filament-shiplog/compare/v0.1.1...v0.2.0
 
-## [Unreleased]
+## v0.1.1 - 2026-08-26
+
+### Added
+
+- Laravel Boost guidelines, shipped with the package.
+
+**Full Changelog**: https://github.com/ysfkaya/filament-shiplog/compare/v0.1.0...v0.1.1
+
+## v0.1.0 - 2026-08-26
 
 ### Added
 
@@ -29,5 +37,5 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Inertia support: injection skips `X-Inertia` visit responses.
 
 > [!NOTE]
-A richly formatted sample changelog, useful for previewing every renderer
-feature, ships at `stubs/CHANGELOG.example.md`.
+> A richly formatted sample changelog, useful for previewing every renderer
+> feature, ships at `stubs/CHANGELOG.example.md`.
