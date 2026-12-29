@@ -14,7 +14,6 @@
         beStrictAboutOutputDuringTests="true"
         cacheDirectory=".phpunit.cache"
         backupStaticProperties="false"
-        defaultTestSuite="Feature"
 >
     <coverage/>
     <testsuites>
